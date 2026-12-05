@@ -173,7 +173,7 @@ namespace ProductionTracker
 			return items;
 		}
 
-		void SaveToSession()
+		void SaveToSession(ProductionViewer::Storage::SaveMode mode)
 		{
 			if (!ProductionViewerFields::SessionSave.On() || !ProductionViewer::Storage::IsLoaded())
 				return;
@@ -188,7 +188,7 @@ namespace ProductionTracker
 				return;
 
 			ProductionViewer::Storage::Set("items", BuildSaveData());
-			ProductionViewer::Storage::Save();
+			ProductionViewer::Storage::Save(mode);
 		}
 
 		void LoadFromSession()
@@ -377,6 +377,7 @@ namespace ProductionTracker
 
 		void OnEngineTick(float deltaSeconds)
 		{
+			ProductionMass::Tick();
 			ProductionBaseCore::Tick(deltaSeconds);
 			for (uint64_t lostKey : ProductionBaseCore::TakeLostBases())
 				ProductionNet::OnBaseLost(lostKey);
@@ -419,7 +420,7 @@ namespace ProductionTracker
 			if (g_saveTimer >= kSaveIntervalSeconds)
 			{
 				g_saveTimer = 0.0f;
-				SaveToSession();
+				SaveToSession(ProductionViewer::Storage::SaveMode::Background);
 			}
 		}
 	}
@@ -455,7 +456,7 @@ namespace ProductionTracker
 		ProductionMass::Shutdown(self);
 		ProductionBaseCore::Shutdown();
 
-		SaveToSession();
+		SaveToSession(ProductionViewer::Storage::SaveMode::BeforeReturn);
 
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_items.clear();
@@ -486,7 +487,7 @@ namespace ProductionTracker
 	{
 		// Before the role goes: a solo or host session is saved under its own
 		// role, and is not written again once the role is gone.
-		SaveToSession();
+		SaveToSession(ProductionViewer::Storage::SaveMode::Background);
 		ProductionWaypoint::OnSessionEnded();
 		ProductionUI::ResetGo();
 		ProductionNet::OnSessionEnded();

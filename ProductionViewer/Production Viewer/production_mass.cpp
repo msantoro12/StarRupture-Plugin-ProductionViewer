@@ -6,10 +6,13 @@
 #include "CoreUObject_classes.hpp"
 #include "Chimera_structs.hpp"
 #include "MassSignals_classes.hpp"
+#include "Engine_classes.hpp"
 #include "plugin_map.h"
 #include "production_fields.h"
 
+#include <atomic>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 namespace ProductionMass
@@ -30,6 +33,18 @@ namespace ProductionMass
 		SignalEntityFn       g_originalSignalEntity = nullptr;
 		HookHandle           g_signalEntityHook = nullptr;
 		CraftingCompleteCallback g_callback = nullptr;
+
+		// The FName of the craft completion signal, as its 8 bytes; 0 until Tick
+		// has built it. Signals are matched on it, so none is turned into a string.
+		std::atomic<uint64_t> g_craftingSignal{ 0 };
+
+		uint64_t NameBits(const SDK::FName& name)
+		{
+			static_assert(sizeof(SDK::FName) == sizeof(uint64_t), "FName is the 8-byte index and number");
+			uint64_t bits = 0;
+			std::memcpy(&bits, &name, sizeof(bits));
+			return bits;
+		}
 
 		// Logs the first 16 bytes at `ptr`, a function address the loader resolved.
 		void LogCodeBytes(const char* label, const void* ptr)
@@ -89,7 +104,8 @@ namespace ProductionMass
 			if (!g_callback || !self || !ProductionViewerFields::Tracking.On())
 				return;
 
-			if (signalName.ToString() != "CraftingItemComplete")
+			const uint64_t crafting = g_craftingSignal.load(std::memory_order_relaxed);
+			if (!crafting || NameBits(signalName) != crafting)
 				return;
 
 			LOG_DEBUG("ProductionMass: SignalEntity - CraftingItemComplete for entity Index=%u SerialNumber=%u",
@@ -266,6 +282,16 @@ namespace ProductionMass
 		return g_isEntityValid != nullptr;
 	}
 
+	void Tick()
+	{
+		if (!g_signalEntityHook || g_craftingSignal.load(std::memory_order_relaxed))
+			return;
+
+		// The engine's own name table, so this is the very name the game signals with.
+		const SDK::FName name = SDK::UKismetStringLibrary::Conv_StringToName(SDK::FString(L"CraftingItemComplete"));
+		g_craftingSignal.store(NameBits(name), std::memory_order_relaxed);
+	}
+
 	bool Init(IPluginSelf* self, CraftingCompleteCallback callback)
 	{
 		if (!self->hooks->Hooks)
@@ -308,5 +334,6 @@ namespace ProductionMass
 		g_originalSignalEntity = nullptr;
 		g_isEntityValid = nullptr;
 		g_callback = nullptr;
+		g_craftingSignal = 0;
 	}
 }

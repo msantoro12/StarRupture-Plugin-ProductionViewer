@@ -1,4 +1,5 @@
 #include "production_storage.h"
+#include "production_file_writer.h"
 #include "Plugin Core/Helpers/plugin_helpers.h"
 #include "Production Viewer/production_fields.h"
 
@@ -22,6 +23,12 @@ namespace ProductionViewer::Storage
 		std::string    g_sessionName;
 		nlohmann::json g_data;
 		bool           g_loaded = false;
+		FileWriter     g_writer;    // guarded by g_mutex
+
+		void WriteFailed(const std::string& path)
+		{
+			LOG_WARN("Storage: failed to write '%s'.", path.c_str());
+		}
 
 		// The plugin DLL's own directory — used as the base for the per-plugin
 		// data folder. Resolved via the address of this function rather than a
@@ -145,6 +152,7 @@ namespace ProductionViewer::Storage
 	void Shutdown()
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
+		g_writer.Wait();    // no thread may outlive the DLL
 		LOG_DEBUG("Storage: shutting down - discarding session '%s'.", g_sessionName.c_str());
 		g_data.clear();
 		g_sessionName.clear();
@@ -163,6 +171,7 @@ namespace ProductionViewer::Storage
 		}
 
 		std::lock_guard<std::mutex> lock(g_mutex);
+		g_writer.Wait();    // read what was last saved
 
 		g_sessionName = std::move(sessionName);
 		g_data = nlohmann::json::object();
@@ -229,17 +238,20 @@ namespace ProductionViewer::Storage
 		g_data[ToJsonPointer(path)] = value;
 	}
 
-	void Save()
+	void Save(SaveMode mode)
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		if (!g_loaded)
 			return;
 
-		const std::string dataPath = GetDataPath();
-		std::ofstream file(dataPath);
-		if (file.is_open())
-			file << g_data.dump(2);
-		else
-			LOG_WARN("Storage: failed to write '%s'.", dataPath.c_str());
+		if (mode == SaveMode::Background)
+		{
+			g_writer.Write(GetDataPath(), [data = g_data] { return data.dump(2); }, &WriteFailed);
+			return;
+		}
+
+		// No new thread here: shutdown can run while the process is exiting.
+		g_writer.Wait();
+		FileWriter::WriteNow(GetDataPath(), [] { return g_data.dump(2); }, &WriteFailed);
 	}
 }

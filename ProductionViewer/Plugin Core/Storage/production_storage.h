@@ -36,7 +36,13 @@ namespace ProductionViewer::Storage
 	// persist to disk. No-op if no session is currently loaded.
 	void Set(const std::string& path, const nlohmann::json& value);
 
+	enum class SaveMode
+	{
+		Background,    // a copy of the data is written on another thread
+		BeforeReturn   // on the file when Save returns; for shutdown
+	};
+
 	// Persists the current in-memory data to <SessionName>.json. No-op if no
 	// session is currently loaded.
-	void Save();
+	void Save(SaveMode mode);
 }

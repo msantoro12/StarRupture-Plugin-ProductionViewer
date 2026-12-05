@@ -50,6 +50,9 @@ namespace ProductionMass
 	bool Init(IPluginSelf* self, CraftingCompleteCallback callback);
 
 	// Removes the SignalEntity hook installed by Init.
+	// Game thread, every tick: builds the signal name the hook compares with.
+	void Tick();
+
 	void Shutdown(IPluginSelf* self);
 
 	// True when the loader's map gave this build the entity validity check, so a
