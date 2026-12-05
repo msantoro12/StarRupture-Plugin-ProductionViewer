@@ -103,6 +103,14 @@ namespace ProductionUI
 		std::chrono::steady_clock::time_point s_lastRefreshTime{};
 		int s_cachedRangeIndex = -1;
 
+		// s_cachedItems filtered and ordered as the two tables show it. Rebuilt
+		// only when the snapshot, the search text or the order changes.
+		std::vector<ProductionData::Entry> s_shownProduction;
+		std::vector<ProductionData::Entry> s_shownConsumption;
+		std::string s_shownSearch;
+		bool s_shownExpandedAtTop = false;
+		bool s_shownStale = true;
+
 		// Name of the item row hovered in each side panel's table on the
 		// previous frame, used to highlight its line in the overview graph.
 		// Keyed by the panel's childId.
@@ -124,6 +132,7 @@ namespace ProductionUI
 				s_cachedItems = ProductionTracker::GetItemsCategory(range);
 				s_cachedRangeIndex = rangeIndex;
 				s_lastRefreshTime = now;
+				s_shownStale = true;
 			}
 
 			return s_cachedItems;
@@ -200,6 +209,27 @@ namespace ProductionUI
 					auto it = s_expandedRows.find(tableId + "/" + entry.name);
 					return it != s_expandedRows.end() && it->second;
 				});
+		}
+
+		// Brings s_shownProduction and s_shownConsumption up to date.
+		void RefreshShownEntries(const ProductionData::Category& items)
+		{
+			if (!s_shownStale && s_shownSearch == s_searchBuffer && s_shownExpandedAtTop == s_keepExpandedAtTop)
+				return;
+
+			s_shownStale = false;
+			s_shownSearch = s_searchBuffer;
+			s_shownExpandedAtTop = s_keepExpandedAtTop;
+
+			const std::vector<std::string> searchTerms = ParseSearchTerms(s_searchBuffer);
+			s_shownProduction = FilterEntries(items.production, searchTerms);
+			s_shownConsumption = FilterEntries(items.consumption, searchTerms);
+
+			if (s_keepExpandedAtTop)
+			{
+				SortExpandedToTop(s_shownProduction, "ProductionViewer_ProductionPanel_table");
+				SortExpandedToTop(s_shownConsumption, "ProductionViewer_ConsumptionPanel_table");
+			}
 		}
 
 		// Box moving-average over kSmoothing neighbours on each side.
@@ -371,6 +401,7 @@ namespace ProductionUI
 				{
 					bool nowExpanded = !s_expandedRows[expandKey];
 					s_expandedRows[expandKey] = nowExpanded;
+					s_shownStale = true; // reordered on the next frame
 
 					// With "keep expanded at top" on, expanding this row is
 					// about to jump it to the front of the list (next frame's
@@ -695,16 +726,7 @@ namespace ProductionUI
 				s_goFailure = g_goFailure;
 			}
 
-			const auto& items = GetCachedItems(ranges[s_selectedRangeIndex].value, s_selectedRangeIndex);
-			std::vector<std::string> searchTerms = ParseSearchTerms(s_searchBuffer);
-			std::vector<ProductionData::Entry> production = FilterEntries(items.production, searchTerms);
-			std::vector<ProductionData::Entry> consumption = FilterEntries(items.consumption, searchTerms);
-
-			if (s_keepExpandedAtTop)
-			{
-				SortExpandedToTop(production, "ProductionViewer_ProductionPanel_table");
-				SortExpandedToTop(consumption, "ProductionViewer_ConsumptionPanel_table");
-			}
+			RefreshShownEntries(GetCachedItems(ranges[s_selectedRangeIndex].value, s_selectedRangeIndex));
 
 			float availX, availY;
 			imgui->GetContentRegionAvail(&availX, &availY);
@@ -720,10 +742,10 @@ namespace ProductionUI
 					imgui->TableNextRow(0, 0.0f);
 
 					imgui->TableNextColumn();
-					RenderSidePanel(imgui, "ProductionViewer_ProductionPanel", "Production", production, ranges[s_selectedRangeIndex].value);
+					RenderSidePanel(imgui, "ProductionViewer_ProductionPanel", "Production", s_shownProduction, ranges[s_selectedRangeIndex].value);
 
 					imgui->TableNextColumn();
-					RenderSidePanel(imgui, "ProductionViewer_ConsumptionPanel", "Consumption", consumption, ranges[s_selectedRangeIndex].value);
+					RenderSidePanel(imgui, "ProductionViewer_ConsumptionPanel", "Consumption", s_shownConsumption, ranges[s_selectedRangeIndex].value);
 
 					imgui->EndTable();
 				}
