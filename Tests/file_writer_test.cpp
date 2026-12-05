@@ -54,6 +54,7 @@ int main()
 		writer.Wait();
 		CHECK(failures == 1);
 		CHECK(Read(target) == "four");
+		CHECK(!fs::exists(target + ".tmp"));
 
 		// A folder that is not there is reported, not thrown.
 		writer.Write((dir / "missing" / "Session.json").string(), [] { return std::string("x"); }, failed);

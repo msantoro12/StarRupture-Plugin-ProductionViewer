@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <memory>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -39,9 +40,11 @@ namespace ProductionViewer
 		void Write(std::string path, Producer text, Failed failed)
 		{
 			Wait();
-			auto job = [path = std::move(path), text = std::move(text), failed = std::move(failed)]
+			// Shared, so handing the job to the thread does not copy what the
+			// producer holds, and the job is still whole if no thread starts.
+			auto job = [path = std::move(path), text = std::make_shared<const Producer>(std::move(text)), failed = std::move(failed)]
 			{
-				WriteNow(path, text, failed);
+				WriteNow(path, *text, failed);
 			};
 			try
 			{
@@ -72,7 +75,16 @@ namespace ProductionViewer
 				std::ofstream file(temp);
 				if (file.is_open())
 				{
-					file << text();
+					try
+					{
+						file << text();
+					}
+					catch (...)
+					{
+						file.close();
+						DeleteFileW(temp.c_str());
+						throw;
+					}
 					file.close();
 					written = !file.fail()
 						&& MoveFileExW(temp.c_str(), target.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
